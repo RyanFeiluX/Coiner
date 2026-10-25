@@ -55,6 +55,28 @@ def _is_file_corruption_error(e: Exception) -> bool:
     return any(kw in msg for kw in keywords)
 
 
+def _get_frame_cover_duration(clip) -> float | None:
+    """Return estimated frame coverage (n_frames / fps) of the clip's reader.
+
+    moviepy derives n_frames as int(duration * fps), which can overstate the
+    actually decodable frames by one (e.g. 31.02s metadata -> 930 estimated
+    but only 929 decodable). Callers must keep a small margin below the
+    returned value. Returns None when the info is unavailable.
+    """
+    try:
+        reader = clip.reader
+        if reader and reader.n_frames and reader.fps:
+            return reader.n_frames / reader.fps
+    except Exception as e:
+        logger.debug(f"Failed to get frame cover duration: {e}")
+    return None
+
+
+# Safety margin below the estimated frame coverage: rendering beyond the
+# actually decodable frames makes moviepy hit EOF and emit a UserWarning.
+_FRAME_COVER_MARGIN = 1e-3
+
+
 def _load_clip_with_retry(file_path: str, start_time: float, end_time: float, max_retries: int = 3, delay: float = 0.5) -> VideoFileClip:
     last_exception = None
     for attempt in range(max_retries):
@@ -62,6 +84,14 @@ def _load_clip_with_retry(file_path: str, start_time: float, end_time: float, ma
         try:
             clip = VideoFileClip(file_path)
             _ = clip.get_frame(0)
+            # Clamp end_time below the estimated frame coverage to avoid
+            # requesting frames past EOF when metadata overstates duration
+            frame_cover = _get_frame_cover_duration(clip)
+            if frame_cover and end_time is not None:
+                safe_end = frame_cover - _FRAME_COVER_MARGIN
+                if end_time > safe_end and start_time < safe_end:
+                    logger.debug(f"Clamp end_time {end_time:.3f}s to frame cover {safe_end:.3f}s for {file_path}")
+                    end_time = safe_end
             subclip = clip.subclipped(start_time, end_time)
             clip = None
             return subclip
@@ -765,8 +795,17 @@ def build_scene_video(
                     clip = VideoFileClip(intro_video_path)
                     clip_duration = clip.duration
                     clip_w, clip_h = clip.size
+                    # Clamp duration below the estimated frame coverage to avoid
+                    # requesting frames past EOF when metadata overstates duration
+                    frame_cover = _get_frame_cover_duration(clip)
                     close_clip(clip)
-                    
+
+                    if frame_cover and clip_duration:
+                        safe_duration = frame_cover - _FRAME_COVER_MARGIN
+                        if clip_duration > safe_duration:
+                            logger.debug(f"Clamp intro duration {clip_duration:.3f}s to frame cover {safe_duration:.3f}s for {intro_video_path}")
+                            clip_duration = safe_duration
+
                     start_time = _clamp_intro_offset(intro_start_offset, clip_duration)
                     if intro_video_cover_full:
                         end_time = clip_duration
