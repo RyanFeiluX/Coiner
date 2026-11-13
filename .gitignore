@@ -5,6 +5,7 @@ __pycache__/
 /**/.streamlit
 coiner.spec
 streamlit.log
+.pytest_cache/
 
 # Deployment Env
 config.toml
