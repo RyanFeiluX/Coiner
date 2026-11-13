@@ -1,16 +1,33 @@
-.DS_Store
+# Temp folders
 /storage/
-/.idea/
-/app/services/__pycache__
-/app/__pycache__/
-/app/config/__pycache__/
-/app/models/__pycache__/
-/app/utils/__pycache__/
-/*/__pycache__/*
-.vscode
+*/__pycache__/
+__pycache__/
 /**/.streamlit
-__pycache__
 logs/
+build-installer/
+coiner.spec
+streamlit.log
+
+# Deployment Env
+config.toml
+app/models/whisper-large-v3/
+# 模型目录
+/models/
+./models/*
+
+# Development Env
+.DS_Store
+.idea/
+.vscode/
+.opencode/
+.trae/
+.qoder/
+.gitattributes
+.venv
+installer/output/
+dist/
+build/coiner/
+resource/public/
 
 node_modules
 # VuePress 默认临时文件目录
@@ -19,39 +36,22 @@ node_modules
 /sites/docs/.vuepress/.cache
 # VuePress 默认构建生成的静态文件目录
 /sites/docs/.vuepress/dist
-# 模型目录
-/models/
-./models/*
 
-venv/
-.venv
 
 # Debug and test files
 CLAUDE.md
 debug/
 debug_*.py
 test_*.py
-streamlit.log
-app/models/whisper-large-v3/
-.trae/
 vue-frontend/dist/
 vue-frontend/dist-ssr/
 vue-frontend/.vite/
 tasks.json
 test/
-.qoder/
 *TEMP*.mp4
 vue-frontend/public/
 vue-frontend/*.tsbuildinfo
 vue-frontend/vite.config.d.ts
 vue-frontend/vite.config.js
 secrets.toml
-installer/output/
-dist/
-build/coiner/
-resource/public/
 
-build-installer/
-coiner.spec
-config.toml
-plans/
