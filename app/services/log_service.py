@@ -54,25 +54,26 @@ class LogService:
                 task_info = f"[Task: {task_id}] " if task_id else ""
                 f.write(f"{timestamp} | {level.upper()} | {task_info}{message}\n")
 
+        self._schedule_broadcast(log_entry)
+
+    def _schedule_broadcast(self, log_entry):
+        """Fire-and-forget websocket broadcast via the running server loop.
+
+        add_log() is called from arbitrary worker threads (task runner,
+        download workers, watchdogs, ...). This must NEVER create event
+        loops or block: creating a SelectorEventLoop on Windows can hang
+        inside socket._fallback_socketpair (socket.accept), which freezes
+        every thread that logs and stalls the whole task pipeline.
+        If the server loop is unavailable, the entry still lands in the
+        deque, the log file and the console sink; only the live websocket
+        push is skipped.
+        """
         import asyncio
         try:
             with self._loop_lock:
                 loop = self._event_loop
-
-            if loop and loop.is_running():
+            if loop is not None and loop.is_running():
                 asyncio.run_coroutine_threadsafe(self._broadcast_log(log_entry), loop)
-            else:
-                try:
-                    current_loop = asyncio.get_event_loop()
-                    if current_loop.is_running():
-                        asyncio.create_task(self._broadcast_log(log_entry))
-                    else:
-                        asyncio.run(self._broadcast_log(log_entry))
-                except RuntimeError:
-                    new_loop = asyncio.new_event_loop()
-                    asyncio.set_event_loop(new_loop)
-                    new_loop.run_until_complete(self._broadcast_log(log_entry))
-                    new_loop.close()
         except Exception:
             pass
 

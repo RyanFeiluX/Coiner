@@ -541,6 +541,7 @@ def download_videos(
     download_failures = 0
     total_download_attempts = 0
     cached_count = 0
+    queued_downloads = 0
 
     material_directory = config.video.get("material_directory", "").strip()
     if material_directory == "task":
@@ -671,6 +672,7 @@ def download_videos(
                 # Add to download queue
                 logger.info(f"Adding video to download queue: {item.url}")
                 download_video(item.url, save_path, download_callback)
+                queued_downloads += 1
                 
             # Check if we have enough duration
             if total_duration > audio_duration:
@@ -681,10 +683,14 @@ def download_videos(
         except Exception as e:
             logger.error(f"Failed to add video to download queue: {utils.to_json(item)} => {str(e)}")
     
-    # Wait for downloads to complete
-    import time
-    timeout = 600  # 10 minutes timeout
-    download_queue.wait_all_done(timeout=timeout)
+    # Wait for downloads to complete.
+    # Skip entirely when nothing was queued: the completion event is only set
+    # by workers finishing tasks, so waiting with an empty queue would stall
+    # for the full timeout (looks like a deadlock on fully-cached scenes).
+    if queued_downloads > 0:
+        import time
+        timeout = 600  # 10 minutes timeout
+        download_queue.wait_all_done(timeout=timeout)
     
     # Check if we need to fallback to alternative source due to high failure rate
     failure_rate = download_failures / total_download_attempts if total_download_attempts > 0 else 0
@@ -728,13 +734,15 @@ def download_videos(
                 else:
                     logger.info(f"Adding fallback video to download queue: {item.url}")
                     download_video(item.url, save_path, download_callback)
+                    queued_downloads += 1
                     time.sleep(2)  # Small delay between fallback downloads
             except Exception as e:
                 logger.error(f"Failed to add fallback video: {str(e)}")
         
         # Wait for fallback downloads
-        fallback_timeout = 300  # 5 minutes for fallback
-        download_queue.wait_all_done(timeout=fallback_timeout)
+        if queued_downloads > 0:
+            fallback_timeout = 300  # 5 minutes for fallback
+            download_queue.wait_all_done(timeout=fallback_timeout)
     
     logger.success(f"Downloaded {len(downloaded_paths)} videos ({len(downloaded_paths) - cached_count} new + {cached_count} cached, failures: {download_failures}/{total_download_attempts})")
     return downloaded_paths

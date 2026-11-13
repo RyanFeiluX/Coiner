@@ -117,7 +117,12 @@ def shutdown_event():
 
 @app.on_event("startup")
 def startup_event():
+    import asyncio
     logger.info("startup event")
+    # Register the running server loop so LogService can push websocket log
+    # broadcasts via run_coroutine_threadsafe instead of creating ad-hoc
+    # event loops from worker threads (hangs on Windows, see log_service).
+    log_service.log_service.set_event_loop(asyncio.get_running_loop())
     logger.info(f"Static mount task_dir: {task_dir} (exists: {os.path.exists(task_dir)})")
     logger.info(f"Static mount public_dir: {public_dir} (exists: {os.path.exists(public_dir)})")
     locallens.start_monitor()

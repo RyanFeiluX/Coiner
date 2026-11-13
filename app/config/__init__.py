@@ -84,7 +84,10 @@ def __init_logger():
         sys.stdout,
         level=_console_lvl,
         format=format_record,
-        colorize=True
+        colorize=True,
+        # Write via loguru's background thread: a blocked console (e.g. the
+        # window stuck in selection mode) must not freeze task threads.
+        enqueue=True,
     )
 
 
