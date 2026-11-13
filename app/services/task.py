@@ -17,7 +17,7 @@ from loguru import logger
 from app.config import config
 from app.config.config import load_config
 from app.models import const
-from app.models.schema import Scene, VideoConcatMode, VideoParams
+from app.models.schema import Scene, VideoAspect, VideoConcatMode, VideoParams
 from app.services import keyword_utils, llm, material, subtitle, video, voice
 from app.services import local_collector
 from app.services import locallens
