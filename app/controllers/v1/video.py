@@ -490,11 +490,20 @@ def cancel_task(request: Request, task_id: str = Path(..., description="Task ID"
     if task:
         # 这里需要调用 thread_manager.cancel_task 来取消任务
         # 但是我们需要确保 thread_manager 能够访问到
-        from app.services.thread_manager import thread_manager
+        from app.services.thread_manager import thread_manager, TaskStatus
+
+        # 排队中（PENDING）的任务没有运行线程，不会有人把 cancelling 流转到终态；
+        # 因此取消排队任务时需要直接落 cancelled 终态（否则状态永久卡在 cancelling）
+        task_info = thread_manager.task_infos.get(task_id)
+        is_queued = task_info is not None and task_info.status == TaskStatus.PENDING
+
         thread_manager.cancel_task(task_id)
-        
-        # 更新任务状态为 cancelling（线程实际退出时由 _run_task 更新为 cancelled）
-        sm.state.update_task(task_id, const.TASK_STATE_CANCELLING, **{"status": "cancelling"})
+
+        if is_queued:
+            sm.state.update_task(task_id, const.TASK_STATE_FAILED, **{"status": "cancelled"})
+        else:
+            # 更新任务状态为 cancelling（线程实际退出时由 _run_task 更新为 cancelled）
+            sm.state.update_task(task_id, const.TASK_STATE_CANCELLING, **{"status": "cancelling"})
         
         logger.success(f"Task cancelled: {task_id}")
         return utils.get_response(200)
