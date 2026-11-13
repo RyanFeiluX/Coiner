@@ -3,8 +3,6 @@
 */__pycache__/
 __pycache__/
 /**/.streamlit
-logs/
-build-installer/
 coiner.spec
 streamlit.log
 
@@ -28,6 +26,8 @@ installer/output/
 dist/
 build/coiner/
 resource/public/
+logs/
+build-installer/
 
 node_modules
 # VuePress 默认临时文件目录
