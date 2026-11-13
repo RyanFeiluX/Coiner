@@ -77,7 +77,7 @@ if defined GITHUB_ACTIONS (
         echo Using condaenv-coiner environment
     ) else (
         echo Warning: condaenv-coiner not found
-        echo Please create it first using: conda create -n condaenv-coiner python=3.11
+        echo Please create it first using: conda create -n condaenv-coiner python=3.12
         echo Falling back to system Python
     )
 )
