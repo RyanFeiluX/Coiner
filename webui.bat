@@ -6,6 +6,11 @@ echo Starting Coiner with Vue frontend...
 
 set PYTHONPATH=%CD%
 
+rem Keep the npm/npx cache (incl. the npx serve package under _npx) on D:
+rem to avoid filling up C:. Applies to every npm/npx call in this script
+rem (build, dev server, npx serve@14.2.7) and inherits into child processes.
+set "npm_config_cache=%CD%\storage\npm-cache"
+
 rem Check if node and npm are available
 call node --version >nul 2>&1
 if !ERRORLEVEL! NEQ 0 (
