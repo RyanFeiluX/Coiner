@@ -27,10 +27,13 @@ if !ERRORLEVEL! NEQ 0 (
     exit /b 1
 )
 
-rem Activate conda environment
-call conda activate condaenv-coiner
-if !ERRORLEVEL! NEQ 0 (
-    echo Failed to activate conda environment
+rem Locate the project-local virtual environment interpreter
+set "VENV_PY=%~dp0.venv\Scripts\python.exe"
+if not exist "!VENV_PY!" (
+    echo ERROR: Virtual environment not found at %~dp0.venv
+    echo Create it with:
+    echo   python -m venv .venv
+    echo   .venv\Scripts\python.exe -m pip install -r requirements.txt
     pause
     exit /b 1
 )
@@ -175,7 +178,7 @@ if "!PID_FOUND!" == "true" (
 rem Start backend
 if not defined SKIP_BACKEND (
     echo Starting backend API...
-    start "Coiner - Backend API (:8000)" cmd /d /e:on /v:on /c "cd /d %CD% && call conda activate condaenv-coiner && python main.py"
+    start "Coiner - Backend API (:8000)" /D "%CD%" "!VENV_PY!" main.py
 
     rem Wait for backend to start
     echo Waiting for backend to start...
@@ -333,7 +336,6 @@ for /f "tokens=5" %%a in ('netstat -ano ^| findstr LISTENING ^| findstr /C":3000
     )
 )
 
-call conda deactivate
 echo Done.
 
 endlocal

@@ -225,15 +225,17 @@ docker-compose exec api bash
 
 #### ① 创建虚拟环境
 
-建议使用 [conda](https://conda.io/projects/conda/en/latest/user-guide/install/index.html) 创建 python 虚拟环境
+需要 Python **3.12**（64 位），并在项目根目录创建名为 `.venv` 的虚拟环境
 
 ```shell
 git clone https://github.com/RyanFeiluX/Coiner.git
 cd Coiner
-conda create -n condaenv-coiner python=3.12
-conda activate condaenv-coiner  
+python -m venv .venv
+.venv\Scripts\activate
 pip install -r requirements.txt
 ```
+
+> macOS / Linux 激活命令为 `source .venv/bin/activate`
 
 #### ② 安装好 ImageMagick
 

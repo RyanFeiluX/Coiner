@@ -7,10 +7,11 @@
    ```bash
    cd D:\src\Coiner
    ```
-3. 激活 conda 环境：
-   ```bash
-   conda activate condaenv-coiner
+3. 激活项目虚拟环境：
+   ```bat
+   .venv\Scripts\activate
    ```
+   > 首次使用需先创建：`python -m venv .venv`，然后 `.venv\Scripts\python.exe -m pip install -r requirements.txt`
 4. 启动后端服务：
    ```bash
    python main.py
@@ -60,7 +61,7 @@
 ## 常见问题排查
 
 1. **后端服务启动失败**：
-   - 检查依赖是否安装：`pip install -r requirements.txt`
+   - 检查依赖是否安装：`.venv\Scripts\python.exe -m pip install -r requirements.txt`
    - 检查端口 8000 是否被占用
    - 检查是否有导入错误或其他错误信息
 

@@ -1,2 +1,2 @@
 project_name = "Coiner"
-project_version = "2.14.4"
+project_version = "2.15.0"

@@ -65,20 +65,21 @@ REM ============================================================
 echo.
 echo === Install Python dependencies ===
 
-REM Check if running in CI environment
+REM Select the Python interpreter: CI uses the system Python, local builds require .venv
 set "PYTHON_EXE=python.exe"
 if defined GITHUB_ACTIONS (
     echo Running in CI environment, using system Python
 ) else (
-    REM Local development: try condaenv-coiner first
-    set "CONDA_ENV_PY=D:\ProgramData\anaconda3\envs\condaenv-coiner\python.exe"
-    if exist "!CONDA_ENV_PY!" (
-        set "PYTHON_EXE=!CONDA_ENV_PY!"
-        echo Using condaenv-coiner environment
+    set "VENV_PY=%ROOT%\.venv\Scripts\python.exe"
+    if exist "!VENV_PY!" (
+        set "PYTHON_EXE=!VENV_PY!"
+        echo Using project virtual environment
     ) else (
-        echo Warning: condaenv-coiner not found
-        echo Please create it first using: conda create -n condaenv-coiner python=3.12
-        echo Falling back to system Python
+        echo ERROR: Virtual environment not found at %ROOT%\.venv
+        echo Create it with:
+        echo   python -m venv .venv
+        echo   .venv\Scripts\python.exe -m pip install -r requirements.txt
+        exit /b 1
     )
 )
 
@@ -86,8 +87,8 @@ if defined GITHUB_ACTIONS (
 "%PYTHON_EXE%" -m pip install pyinstaller >nul 2>&1
 echo Python dependencies installed
 
-REM Set CONDA_ENV_PY for Step 4 to use
-set "CONDA_ENV_PY=%PYTHON_EXE%"
+REM Interpreter used by the PyInstaller step
+set "BUILD_PY=%PYTHON_EXE%"
 
 REM ============================================================
 REM Step 4: Build with PyInstaller
@@ -99,7 +100,7 @@ if not defined SKIP_PYINSTALLER (
     rmdir /s /q "%ROOT%\build" 2>nul
     del "%ROOT%\*.spec" 2>nul
 
-    "%CONDA_ENV_PY%" -m PyInstaller --onedir --name coiner "%ROOT%\main.py" ^
+    "%BUILD_PY%" -m PyInstaller --onedir --name coiner "%ROOT%\main.py" ^
         --hidden-import uvicorn.logging ^
         --hidden-import uvicorn.loops.auto ^
         --hidden-import uvicorn.loops.asyncio ^

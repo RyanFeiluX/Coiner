@@ -13,6 +13,14 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VUE_DIR="${PROJECT_DIR}/vue-frontend"
 VUE_DIST="${VUE_DIR}/dist"
 
+# Prefer the project-local virtual environment interpreter
+if [[ -x "${PROJECT_DIR}/.venv/bin/python" ]]; then
+    PYTHON_BIN="${PROJECT_DIR}/.venv/bin/python"
+else
+    PYTHON_BIN="python3"
+    echo "[WARN] ${PROJECT_DIR}/.venv not found, falling back to python3"
+fi
+
 # Detect OS for opening browser
 open_browser() {
     local url="$1"
@@ -53,7 +61,7 @@ cd "$PROJECT_DIR"
 # Start backend
 echo "[INFO] Starting backend (FastAPI) on port 8000..."
 cd "$PROJECT_DIR"
-python main.py &
+"$PYTHON_BIN" main.py &
 BACKEND_PID=$!
 
 # Wait for backend to start

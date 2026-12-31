@@ -221,15 +221,17 @@ docker-compose exec api bash
 
 #### ① Create a Python Virtual Environment
 
-It is recommended to create a Python virtual environment using [conda](https://conda.io/projects/conda/en/latest/user-guide/install/index.html)
+Python **3.12** (64-bit) is required. Create a virtual environment named `.venv` in the project root
 
 ```shell
 git clone https://github.com/RyanFeiluX/Coiner.git
 cd Coiner
-conda create -n condaenv-coiner python=3.12
-conda activate condaenv-coiner  
+python -m venv .venv
+.venv\Scripts\activate
 pip install -r requirements.txt
 ```
+
+> On macOS / Linux, activate with `source .venv/bin/activate`
 
 #### ② Install ImageMagick
 
