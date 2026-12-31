@@ -205,8 +205,8 @@ export const useTasksStore = defineStore('tasks', {
           this._saveUnviewedToStorage();
           return true;
         }
-      } catch (error) {
-        this.error = 'Failed to delete task';
+      } catch (error: any) {
+        this.error = error?.response?.data?.message || 'Failed to delete task';
         console.error('Error deleting task:', error);
       } finally {
         this.loading = false;
@@ -229,8 +229,8 @@ export const useTasksStore = defineStore('tasks', {
           }
           return true;
         }
-      } catch (error) {
-        this.error = 'Failed to cancel task';
+      } catch (error: any) {
+        this.error = error?.response?.data?.message || 'Failed to cancel task';
         console.error('Error cancelling task:', error);
       } finally {
         this.loading = false;

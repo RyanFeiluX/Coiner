@@ -180,10 +180,23 @@
                     </el-button>
                   </transition>
                   
-                  <el-button type="danger" size="small" @click.stop="$emit('delete', task.task_id)">
-                    <el-icon><Delete /></el-icon>
-                    {{ deleteText }}
-                  </el-button>
+                  <el-tooltip
+                    :content="getDeleteDisabledReason(task)"
+                    :disabled="!getDeleteDisabledReason(task)"
+                    placement="top"
+                  >
+                    <span>
+                      <el-button
+                        type="danger"
+                        size="small"
+                        :disabled="!canDelete(task)"
+                        @click.stop="$emit('delete', task.task_id)"
+                      >
+                        <el-icon><Delete /></el-icon>
+                        {{ deleteText }}
+                      </el-button>
+                    </span>
+                  </el-tooltip>
                   
                   <el-button
                     v-if="shouldShowImproveButton(task)"
@@ -393,6 +406,7 @@ const getStatusText = (status: string): string => {
     pending: t('Pending'),
     running: t('Running'),
     cancelling: t('Cancelling...'),
+    cancelled: t('Cancelled'),
     completed: t('Completed'),
     failed: t('Failed')
   };
@@ -404,6 +418,7 @@ const getStatusType = (status: string): string => {
     pending: 'info',
     running: 'warning',
     cancelling: 'warning',
+    cancelled: 'info',
     completed: 'success',
     failed: 'danger'
   };
@@ -494,6 +509,21 @@ const navigateToSceneIntegration = (task: Task) => {
 const navigateToVideoSplitter = (task: Task) => {
   const taskId = task.original_task_id || task.task_id;
   router.push({ name: 'VideoSplitter', query: { source_task_id: taskId } });
+};
+
+const canDelete = (task: Task): boolean => {
+  // Running tasks must be cancelled first; cancelling tasks are still finishing
+  return task.status !== 'running' && task.status !== 'cancelling';
+};
+
+const getDeleteDisabledReason = (task: Task): string => {
+  if (task.status === 'running') {
+    return t('Cancel the task before deleting');
+  }
+  if (task.status === 'cancelling') {
+    return t('Please wait until cancellation completes');
+  }
+  return '';
 };
 
 const shouldShowImproveButton = (task: Task): boolean => {

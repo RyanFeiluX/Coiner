@@ -72,6 +72,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ElMessage } from 'element-plus';
 import TaskStatus from '../components/TaskStatus.vue';
 import { useI18nStore } from '../stores/i18n';
 import { useTasksStore } from '../stores/tasks';
@@ -101,11 +102,19 @@ const refreshTasks = async () => {
 };
 
 const deleteTask = async (taskId: string) => {
-  await tasksStore.deleteTask(taskId);
+  const ok = await tasksStore.deleteTask(taskId);
+  if (!ok) {
+    ElMessage.error(tasksStore.error || t('Failed to delete task'));
+    tasksStore.clearError();
+  }
 };
 
 const cancelTask = async (taskId: string) => {
-  await tasksStore.cancelTask(taskId);
+  const ok = await tasksStore.cancelTask(taskId);
+  if (!ok) {
+    ElMessage.error(tasksStore.error || t('Failed to cancel task'));
+    tasksStore.clearError();
+  }
   await refreshTasks();
 };
 
