@@ -4,6 +4,8 @@ fastapi==0.115.6
 uvicorn==0.32.1
 openai==1.56.1
 faster-whisper==1.1.1
+# PyAV 15+ removed the `metadata_errors` kwarg used by faster-whisper's audio decoder; pin to a compatible version
+av==14.2.0
 loguru==0.7.3
 google.generativeai==0.8.3
 dashscope==1.20.14
