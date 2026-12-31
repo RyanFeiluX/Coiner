@@ -369,6 +369,25 @@ def _convert_task_videos(task: dict, endpoint: str, task_dir: str) -> dict:
     return task
 
 
+def _map_task_status(task: dict) -> str:
+    """Convert the numeric task state into the API status string.
+
+    Cancelled tasks are stored as FAILED with status="cancelled"; keep that
+    distinction so clients can tell cancellation apart from failure.
+    """
+    state = task.get("state")
+    if state == const.TASK_STATE_FAILED and task.get("status") == "cancelled":
+        return "cancelled"
+    status_map = {
+        const.TASK_STATE_FAILED: "failed",
+        const.TASK_STATE_PENDING: "pending",
+        const.TASK_STATE_COMPLETE: "completed",
+        const.TASK_STATE_CANCELLING: "cancelling",
+        const.TASK_STATE_PROCESSING: "running",
+    }
+    return status_map.get(state, "pending")
+
+
 @router.get("/tasks", response_model=TaskQueryResponse, summary="Get all tasks")
 def get_all_tasks(request: Request, page: int = Query(1, ge=1), page_size: int = Query(10, ge=1)):
     request_id = base.get_task_id(request)
@@ -379,15 +398,8 @@ def get_all_tasks(request: Request, page: int = Query(1, ge=1), page_size: int =
 
     def convert_task(task):
         task = copy.deepcopy(task)
-        status_map = {
-            const.TASK_STATE_FAILED: "failed",
-            const.TASK_STATE_PENDING: "pending",
-            const.TASK_STATE_COMPLETE: "completed",
-            const.TASK_STATE_CANCELLING: "cancelling",
-            const.TASK_STATE_PROCESSING: "running"
-        }
         if "state" in task:
-            task["status"] = status_map.get(task["state"], "pending")
+            task["status"] = _map_task_status(task)
             del task["state"]
 
         return _convert_task_videos(task, endpoint, task_dir)
@@ -420,15 +432,8 @@ def get_task(
         # Work on a copy: the state dict must not be mutated by the response.
         task = copy.deepcopy(task)
         # Convert numeric status to string status
-        status_map = {
-            const.TASK_STATE_FAILED: "failed",
-            const.TASK_STATE_PENDING: "pending",
-            const.TASK_STATE_COMPLETE: "completed",
-            const.TASK_STATE_CANCELLING: "cancelling",
-            const.TASK_STATE_PROCESSING: "running"
-        }
         if "state" in task:
-            task["status"] = status_map.get(task["state"], "pending")
+            task["status"] = _map_task_status(task)
             del task["state"]
 
         task = _convert_task_videos(task, endpoint, utils.task_dir())
@@ -448,6 +453,18 @@ def delete_video(request: Request, task_id: str = Path(..., description="Task ID
     request_id = base.get_task_id(request)
     task = sm.state.get_task(task_id)
     if task:
+        # Running tasks may still write files/state: they must be cancelled first.
+        # Queued (pending) tasks have no worker thread and can be deleted directly.
+        from app.services.thread_manager import thread_manager
+        allowed, reason = thread_manager.remove_task_for_deletion(task_id)
+        if not allowed:
+            message = (
+                "Task is being cancelled, please wait until cancellation completes"
+                if reason == "cancelling"
+                else "Task is still running, cancel it before deleting"
+            )
+            raise HttpException(task_id=task_id, status_code=409, message=message)
+
         tasks_dir = utils.task_dir()
         current_task_dir = os.path.join(tasks_dir, task_id)
         if os.path.exists(current_task_dir):
@@ -460,10 +477,6 @@ def delete_video(request: Request, task_id: str = Path(..., description="Task ID
         # 删除任务的日志
         from app.services.log_service import log_service
         log_service.clear_task_logs(task_id)
-
-        # 同时从 thread_manager 队列中移除（如果还在排队）
-        from app.services.thread_manager import thread_manager
-        thread_manager.cancel_task(task_id)
 
         sm.state.delete_task(task_id)
         logger.success(f"video deleted: {utils.to_json(task)}")
@@ -482,30 +495,43 @@ def delete_video(request: Request, task_id: str = Path(..., description="Task ID
 def cancel_task(request: Request, task_id: str = Path(..., description="Task ID")):
     request_id = base.get_task_id(request)
     task = sm.state.get_task(task_id)
-    if task:
-        # 这里需要调用 thread_manager.cancel_task 来取消任务
-        # 但是我们需要确保 thread_manager 能够访问到
-        from app.services.thread_manager import thread_manager, TaskStatus
+    if not task:
+        raise HttpException(
+            task_id=task_id, status_code=404, message=f"{request_id}: task not found"
+        )
 
-        # 排队中（PENDING）的任务没有运行线程，不会有人把 cancelling 流转到终态；
-        # 因此取消排队任务时需要直接落 cancelled 终态（否则状态永久卡在 cancelling）
-        task_info = thread_manager.task_infos.get(task_id)
-        is_queued = task_info is not None and task_info.status == TaskStatus.PENDING
+    from app.services.thread_manager import thread_manager, TaskStatus
 
-        thread_manager.cancel_task(task_id)
+    task_info = thread_manager.task_infos.get(task_id)
+    live_status = task_info.status if task_info is not None else None
 
-        if is_queued:
-            sm.state.update_task(task_id, const.TASK_STATE_FAILED, **{"status": "cancelled"})
-        else:
-            # 更新任务状态为 cancelling（线程实际退出时由 _run_task 更新为 cancelled）
-            sm.state.update_task(task_id, const.TASK_STATE_CANCELLING, **{"status": "cancelling"})
-        
-        logger.success(f"Task cancelled: {task_id}")
+    # Cancellation already requested: idempotent success
+    if live_status == TaskStatus.CANCELLING:
         return utils.get_response(200)
 
-    raise HttpException(
-        task_id=task_id, status_code=404, message=f"{request_id}: task not found"
-    )
+    if live_status == TaskStatus.RUNNING:
+        thread_manager.cancel_task(task_id)
+        # The worker thread will move the task to cancelled once it exits
+        sm.state.update_task(task_id, const.TASK_STATE_CANCELLING, **{"status": "cancelling"})
+        logger.success(f"Task cancellation requested: {task_id}")
+        return utils.get_response(200)
+
+    # Terminal tasks must not be moved back to cancelling
+    if task.get("status") == "cancelled" or task.get("state") in (
+        const.TASK_STATE_COMPLETE,
+        const.TASK_STATE_FAILED,
+    ):
+        raise HttpException(
+            task_id=task_id, status_code=409, message="Task is already finished"
+        )
+
+    # Queued task or stale record without a live thread: cancel immediately.
+    # They have no worker thread, so nobody would move cancelling to a final state.
+    if live_status == TaskStatus.PENDING:
+        thread_manager.cancel_task(task_id)
+    sm.state.update_task(task_id, const.TASK_STATE_FAILED, **{"status": "cancelled"})
+    logger.success(f"Task cancelled: {task_id}")
+    return utils.get_response(200)
 
 
 @router.get(

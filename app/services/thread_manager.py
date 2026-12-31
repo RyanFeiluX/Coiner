@@ -409,6 +409,49 @@ class ThreadManager:
                 tasks.append(task_data)
         return tasks
 
+    def _remove_from_queue_locked(self, task_id: str):
+        """Remove a task ID from the pending queue (caller holds self.lock)"""
+        new_queue = queue.Queue()
+        while not self.task_queue.empty():
+            tid = self.task_queue.get()
+            if tid != task_id:
+                new_queue.put(tid)
+        self.task_queue = new_queue
+
+    def remove_task_for_deletion(self, task_id: str) -> Tuple[bool, str]:
+        """Detach a task from the manager so its files can be deleted safely.
+
+        Queued tasks are removed from the queue, terminal tasks are removed
+        from tracking, and active tasks are rejected because their worker
+        thread may still be writing files or state.
+
+        Returns:
+            Tuple of (allowed, reason), reason is "running", "cancelling" or ""
+        """
+        with self.lock:
+            task_info = self.task_infos.get(task_id)
+            if task_info is None:
+                if task_id in self.threads:
+                    return False, "running"
+                return True, ""
+
+            if task_info.status == TaskStatus.RUNNING:
+                return False, "running"
+            if task_info.status == TaskStatus.CANCELLING:
+                return False, "cancelling"
+
+            if task_info.status == TaskStatus.PENDING:
+                # Queued task has no worker thread: drop it from the queue atomically
+                self._remove_from_queue_locked(task_id)
+                del self.task_infos[task_id]
+                self._process_queue_locked()
+                return True, ""
+
+            # Completed, failed or cancelled: drop the tracking record
+            del self.task_infos[task_id]
+            self.history = [t for t in self.history if t.task_id != task_id]
+            return True, ""
+
     def cancel_task(self, task_id: str) -> bool:
         """Cancel task
 
@@ -433,13 +476,7 @@ class ThreadManager:
 
             # If task is in queue, remove from queue
             elif task_info.status == TaskStatus.PENDING:
-                # Rebuild queue, removing specified task
-                new_queue = queue.Queue()
-                while not self.task_queue.empty():
-                    tid = self.task_queue.get()
-                    if tid != task_id:
-                        new_queue.put(tid)
-                self.task_queue = new_queue
+                self._remove_from_queue_locked(task_id)
                 del self.task_infos[task_id]
                 # Process queue immediately while still holding the lock
                 self._process_queue_locked()
