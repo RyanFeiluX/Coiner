@@ -1,7 +1,9 @@
+import copy
 import glob
 import io
 import os
 import pathlib
+import re
 import shutil
 import zipfile
 from typing import Union
@@ -330,26 +332,53 @@ def update_task_title(task_id: str, body: dict):
 
 from fastapi import Query
 
+
+def _resolve_endpoint(request: Request) -> str:
+    endpoint = config.app.get("endpoint", "")
+    if not endpoint:
+        endpoint = str(request.base_url)
+    return endpoint.rstrip("/")
+
+
+def _file_to_uri(file: str, endpoint: str, task_dir: str) -> str:
+    """Convert a task file path to a URL served by the current endpoint.
+
+    Must be idempotent: the same value may be passed through more than once
+    (e.g. persisted state from an older version already holding a URL).
+    """
+    if file.startswith(("http://", "https://")):
+        # Already a URL, possibly built with a different host or stacked by an
+        # older version. Keep only the last "/tasks/..." part and re-anchor it.
+        match = re.search(r"/tasks/.*$", file)
+        return f"{endpoint}{match.group(0)}" if match else file
+    uri_path = file.replace(task_dir, "tasks").replace("\\", "/")
+    return f"{endpoint}/{uri_path}"
+
+
+def _convert_task_videos(task: dict, endpoint: str, task_dir: str) -> dict:
+    """Convert video file paths in a task dict to URLs.
+
+    Only pass a private copy of the task: MemoryState hands out references to
+    its internal dicts, so in-place edits would leak back into persisted state.
+    """
+    for key in ("videos", "combined_videos"):
+        if task.get(key):
+            task[key] = [
+                _file_to_uri(v, endpoint, task_dir) for v in task[key]
+            ]
+    return task
+
+
 @router.get("/tasks", response_model=TaskQueryResponse, summary="Get all tasks")
 def get_all_tasks(request: Request, page: int = Query(1, ge=1), page_size: int = Query(10, ge=1)):
     request_id = base.get_task_id(request)
     tasks, total = sm.state.get_all_tasks(page, page_size)
-    
-    endpoint = config.app.get("endpoint", "")
-    if not endpoint:
-        endpoint = str(request.base_url)
-    endpoint = endpoint.rstrip("/")
+
+    endpoint = _resolve_endpoint(request)
     task_dir = utils.task_dir()
-    
-    def file_to_uri(file):
-        if not file.startswith(endpoint):
-            _uri_path = file.replace(task_dir, "tasks").replace("\\", "/")
-            _uri_path = f"{endpoint}/{_uri_path}"
-        else:
-            _uri_path = file
-        return _uri_path
-    
+
     def convert_task(task):
+        task = copy.deepcopy(task)
         status_map = {
             const.TASK_STATE_FAILED: "failed",
             const.TASK_STATE_PENDING: "pending",
@@ -360,20 +389,8 @@ def get_all_tasks(request: Request, page: int = Query(1, ge=1), page_size: int =
         if "state" in task:
             task["status"] = status_map.get(task["state"], "pending")
             del task["state"]
-        
-        if "videos" in task and task["videos"]:
-            videos = task["videos"]
-            urls = []
-            for v in videos:
-                urls.append(file_to_uri(v))
-            task["videos"] = urls
-        if "combined_videos" in task and task["combined_videos"]:
-            combined_videos = task["combined_videos"]
-            urls = []
-            for v in combined_videos:
-                urls.append(file_to_uri(v))
-            task["combined_videos"] = urls
-        return task
+
+        return _convert_task_videos(task, endpoint, task_dir)
     
     converted_tasks = [convert_task(task) for task in tasks]
 
@@ -395,14 +412,13 @@ def get_task(
     task_id: str = Path(..., description="Task ID"),
     query: TaskQueryRequest = Depends(),
 ):
-    endpoint = config.app.get("endpoint", "")
-    if not endpoint:
-        endpoint = str(request.base_url)
-    endpoint = endpoint.rstrip("/")
+    endpoint = _resolve_endpoint(request)
 
     request_id = base.get_task_id(request)
     task = sm.state.get_task(task_id)
     if task:
+        # Work on a copy: the state dict must not be mutated by the response.
+        task = copy.deepcopy(task)
         # Convert numeric status to string status
         status_map = {
             const.TASK_STATE_FAILED: "failed",
@@ -414,29 +430,8 @@ def get_task(
         if "state" in task:
             task["status"] = status_map.get(task["state"], "pending")
             del task["state"]
-        
-        task_dir = utils.task_dir()
 
-        def file_to_uri(file):
-            if not file.startswith(endpoint):
-                _uri_path = file.replace(task_dir, "tasks").replace("\\", "/")
-                _uri_path = f"{endpoint}/{_uri_path}"
-            else:
-                _uri_path = file
-            return _uri_path
-
-        if "videos" in task:
-            videos = task["videos"]
-            urls = []
-            for v in videos:
-                urls.append(file_to_uri(v))
-            task["videos"] = urls
-        if "combined_videos" in task:
-            combined_videos = task["combined_videos"]
-            urls = []
-            for v in combined_videos:
-                urls.append(file_to_uri(v))
-            task["combined_videos"] = urls
+        task = _convert_task_videos(task, endpoint, utils.task_dir())
         return utils.get_response(200, task)
 
     raise HttpException(
